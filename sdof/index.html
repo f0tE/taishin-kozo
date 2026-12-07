@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1質点系 振動シミュレータ</title>
+<meta name="claude:search" content="1質点系（1自由度系）の振動を計算するブラウザ用の演習ツール。質量・剛性・減衰定数をSI単位で入力すると固有周期を求め、自由振動や正弦波の地動に対する応答変位・速度・加速度の時刻歴をグラフと建物のアニメーションで表示する。共振や減衰の効果を確かめる耐震構造の授業向け教材。">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lab handout — calm, exact, one strong result
+   IDEA: a shaking-table test sheet: specimen on the left, recorder traces on the right
+   PICTURE: the portal frame swaying live, with three recorder traces under a moving playhead
+   COLOUR+TYPE: oxford blue band, white panels, magenta (the lecture's pink) for results; M PLUS 1p
+   LAYOUT: band title → specimen + result → inputs → traces; stacks on phones */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6fb,#070f26);--panel:light-dark(#fff,#0f1b3d);--ink:light-dark(#0b1f4b,#e8ecf7);--sub:light-dark(#4d5a7a,#9aa6c6);--line:light-dark(#d5dbea,#26345e);--band:#0b1f4b;--acc:#e0115f;--blue:light-dark(#1d5fd1,#6fa1ff);--green:light-dark(#0b8a6b,#4fd1ae)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "M PLUS 1p",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,16px)}
+h1,h2{line-height:1.15;margin:0;font-weight:800;text-wrap:balance}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+header{background:var(--band);color:#fff;padding:22px 0 20px}
+header h1{font-size:clamp(24px,4vw,36px)}
+header p{margin:6px 0 0;color:#c9d3ee;font-size:15px}
+.back{display:inline-block;color:#c9d3ee;font-size:14px;text-decoration:none;margin-bottom:6px;padding:6px 0}.back:hover{color:#fff;text-decoration:underline}
+</style>
+<header><div class="wrap"><a class="back" href="../">← 演習ツール一覧</a><h1>1質点系 振動シミュレータ</h1><p>質量・剛性・減衰を入れて、建物モデルの揺れ方を確かめよう（単位はすべてSI単位）</p></div></header>
+
+<style>
+.top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;margin-top:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.stage{position:relative;height:300px;padding:0;overflow:hidden}
+.stage svg{position:absolute;inset:0;width:100%;height:100%}
+.res{display:grid;gap:10px;align-content:start}
+.big{font-size:clamp(40px,7vw,56px);font-weight:800;color:var(--acc);line-height:1}
+.big small{font-size:20px;margin-left:6px;color:var(--ink)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:15px}
+.kv b{font-weight:500;color:var(--sub)}
+.kv span{font-variant-numeric:tabular-nums}
+.maxes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:4px}
+.maxes div{border-top:3px solid var(--c);padding-top:4px;font-size:13px;color:var(--sub)}
+.maxes strong{display:block;font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums}
+@media(max-width:600px){.maxes strong{font-size:15px}}
+.play{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px;border-top:1px solid var(--line);position:absolute;left:0;right:0;bottom:0;background:var(--panel)}
+@media(max-width:760px){.top{grid-template-columns:1fr}}
+</style>
+<main class="wrap">
+<section class="top">
+  <div class="card stage" id="stageCard">
+    <svg id="stage" aria-label="揺れる建物モデル"></svg>
+    <div class="play">
+      <button id="btnPlay" class="pri">▶ 再生</button>
+      <label class="inl">速さ <select id="speed"><option value="1">×1</option><option value="0.5">×1/2</option><option value="0.25" selected>×1/4</option><option value="0.1">×1/10</option></select></label>
+      <span class="muted" id="tNow">t = 0.00 s</span>
+    </div>
+  </div>
+  <div class="card res">
+    <div><div class="muted">固有周期 T</div><div class="big" id="oT">–<small>s</small></div></div>
+    <div class="kv">
+      <b>固有円振動数 ω</b><span id="oW">–</span>
+      <b>固有振動数 f</b><span id="oF">–</span>
+      <b>減衰係数 c</b><span id="oC">–</span>
+    </div>
+    <div class="maxes">
+      <div style="--c:var(--acc)">最大 変位<strong id="mX">–</strong></div>
+      <div style="--c:var(--blue)">最大 速度<strong id="mV">–</strong></div>
+      <div style="--c:var(--green)">最大 加速度<strong id="mA">–</strong></div>
+    </div>
+    <p class="muted" id="note" style="margin:0"></p>
+  </div>
+</section>
+
+<style>
+.inputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:18px}
+.inputs h2{font-size:18px;margin-bottom:10px}
+.f{display:grid;gap:4px;margin-bottom:12px}
+.f label{font-size:14px;color:var(--sub)}
+.row{display:flex;gap:8px;align-items:center}
+.row span{white-space:nowrap;font-size:15px}
+input[type=number],select{font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);width:100%;min-height:44px}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:32px}
+button{font:inherit;font-size:15px;font-weight:700;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.muted{color:var(--sub);font-size:14px}
+.inl{display:inline-flex;gap:6px;align-items:center;font-size:14px}.inl select{width:auto;min-height:40px;padding:6px}
+.hide{display:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{font-size:13px;min-height:38px;padding:0 10px;font-weight:500}
+@media(max-width:900px){.inputs{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.inputs{grid-template-columns:1fr}}
+</style>
+<section class="inputs">
+  <div class="card">
+    <h2>① 建物モデル</h2>
+    <div class="f"><label for="m">質量 m</label><div class="row"><input id="m" type="number" step="any" min="0"><span>kg</span></div></div>
+    <div class="f"><label for="k">剛性 k</label><div class="row"><input id="k" type="number" step="any" min="0"><span>N/m</span></div></div>
+    <div class="chips"><button data-preset="ex3">例題3の値</button><button data-preset="ex2">例題2の値</button></div>
+    <details style="margin-top:10px"><summary class="muted">単位換算のヒント</summary>
+      <p class="muted" style="margin:6px 0 0">1 t = 1000 kg ／ 1 kN = 1000 N ／ 1 kN/cm = 100 kN/m = 1×10⁵ N/m ／ 重さ W [N] ÷ 重力加速度 g [m/s²] = 質量 m [kg] ／ 1 gal = 1 cm/s² = 0.01 m/s²</p></details>
+  </div>
+  <div class="card">
+    <h2>② 減衰</h2>
+    <div class="f"><label for="h">減衰定数 h（臨界減衰比）</label><div class="row"><input id="hR" type="range" min="0" max="0.3" step="0.005"><input id="h" type="number" step="0.005" min="0" max="1" style="max-width:110px"></div></div>
+    <div class="chips"><button data-h="0">減衰なし</button><button data-h="0.02">h = 0.02（鉄骨造の目安）</button><button data-h="0.05">h = 0.05（RC造の目安）</button><button data-h="0.1">h = 0.1</button></div>
+    <p class="muted" style="margin:10px 0 0">減衰力 = c·ẋ、c = 2h√(mk)。h = 1 で振動しなくなる（臨界減衰）。</p>
+  </div>
+  <div class="card">
+    <h2>③ 揺らし方</h2>
+    <div class="seg" role="group" aria-label="揺らし方"><button id="mFree" aria-pressed="true">自由振動</button><button id="mSine" aria-pressed="false">正弦波の地動</button></div>
+    <div id="pFree">
+      <div class="f"><label for="x0">初期変位 x₀</label><div class="row"><input id="x0" type="number" step="any"><span>m</span></div></div>
+      <div class="f"><label for="v0">初期速度 v₀</label><div class="row"><input id="v0" type="number" step="any"><span>m/s</span></div></div>
+    </div>
+    <div id="pSine" class="hide">
+      <div class="f"><label for="ag">地動加速度の振幅</label><div class="row"><input id="ag" type="number" step="any" min="0"><span>m/s²</span></div></div>
+      <div class="f"><label for="tg">地動の周期 Tg</label><div class="row"><input id="tg" type="number" step="any" min="0"><span>s</span></div></div>
+      <div class="chips"><button id="tgSame">建物の周期と同じにする</button></div>
+    </div>
+    <div class="f"><label for="dur">計算時間</label><div class="row"><input id="dur" type="number" step="any" min="1" max="60"><span>s</span></div></div>
+  </div>
+</section>
+
+<style>
+.traces{margin-top:18px;display:grid;gap:12px}
+.tr{padding:12px 14px 6px}
+.tr h3{margin:0 0 4px;font-size:15px;font-weight:700;display:flex;gap:8px;align-items:baseline}
+.tr h3 i{width:12px;height:4px;border-radius:2px;background:var(--c);display:inline-block;transform:translateY(-3px)}
+.tr h3 span{font-weight:400;color:var(--sub);font-size:13px}
+.fig{position:relative;height:150px}.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+footer{margin:24px 0 40px;font-size:13px;color:var(--sub)}
+</style>
+<section class="traces">
+  <div class="card tr" style="--c:var(--acc)"><h3><i></i>応答変位 x<span>（地面に対する建物の変位）m</span></h3><div class="fig"><canvas id="cX"></canvas></div></div>
+  <div class="card tr" style="--c:var(--blue)"><h3><i></i>応答速度 ẋ<span>m/s</span></h3><div class="fig"><canvas id="cV"></canvas></div></div>
+  <div class="card tr" style="--c:var(--green)"><h3><i></i>応答加速度<span>（絶対加速度 ẍ + 地動加速度）m/s²</span></h3><div class="fig"><canvas id="cA"></canvas></div></div>
+  <div class="card tr hide" id="trG" style="--c:var(--sub)"><h3><i></i>入力：地動加速度<span>m/s²</span></h3><div class="fig" style="height:110px"><canvas id="cG"></canvas></div></div>
+</section>
+<footer>運動方程式 m·ẍ + c·ẋ + k·x = −m·ẍg をニューマークβ法（平均加速度法）で解いています。昭和女子大学「耐震構造」演習用。</footer>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const P={ex3:{m:51020,k:5316000},ex2:{m:0.51,k:510}};
+const D={m:51020,k:5316000,h:0.05,mode:'free',x0:0.01,v0:0,ag:1,tg:1,dur:10};
+let S={...D};
+try{const s=JSON.parse(localStorage.getItem('sdof1')||'null');if(s)S={...D,...s}}catch(e){}
+const fields=['m','k','h','x0','v0','ag','tg','dur'];
+function load(){for(const f of fields)$(f).value=S[f];$('hR').value=Math.min(S.h,0.3);setMode(S.mode,false)}
+function save(){try{localStorage.setItem('sdof1',JSON.stringify(S))}catch(e){}}
+function fmt(v,d=3){if(!isFinite(v))return '–';const a=Math.abs(v);if(a!==0&&(a<1e-3||a>=1e5))return v.toExponential(2).replace('e','×10^').replace(/\^\+?(-?\d+)/,(m,p)=>sup(p));return (+v.toPrecision(d+1)).toString()}
+function sup(p){return p.split('').map(c=>'⁰¹²³⁴⁵⁶⁷⁸⁹'['0123456789'.indexOf(c)]||(c==='-'?'⁻':c)).join('')}
+let R=null;
+function solve(){
+  const m=+S.m,k=+S.k,h=Math.max(0,+S.h);
+  if(!(m>0&&k>0)){R=null;return}
+  const w=Math.sqrt(k/m),T=2*Math.PI/w,c=2*h*Math.sqrt(m*k);
+  const dur=Math.min(60,Math.max(1,+S.dur||10));
+  let dt=Math.min(T/60,0.005); if(S.mode==='sine'&&+S.tg>0)dt=Math.min(dt,+S.tg/60);
+  let n=Math.ceil(dur/dt); if(n>60000){n=60000;dt=dur/n}
+  const ag=t=>S.mode==='sine'?(+S.ag)*Math.sin(2*Math.PI*t/(+S.tg||1)):0;
+  const X=new Float64Array(n+1),V=new Float64Array(n+1),A=new Float64Array(n+1),G=new Float64Array(n+1);
+  let x=S.mode==='free'?+S.x0:0,v=S.mode==='free'?+S.v0:0;
+  let a=(-m*ag(0)-c*v-k*x)/m;
+  const kh=k+2*c/dt+4*m/(dt*dt);
+  for(let i=0;i<=n;i++){
+    const t=i*dt; G[i]=ag(t); X[i]=x; V[i]=v; A[i]=a+G[i];
+    if(i===n)break;
+    const p=-m*ag(t+dt)+m*(4*x/(dt*dt)+4*v/dt+a)+c*(2*x/dt+v);
+    const xn=p/kh, vn=2*(xn-x)/dt-v, an=4*(xn-x)/(dt*dt)-4*v/dt-a;
+    x=xn;v=vn;a=an;
+  }
+  const mx=arr=>arr.reduce((s,q)=>Math.max(s,Math.abs(q)),0);
+  R={w,T,f:1/T,c,dt,n,dur,X,V,A,G,mX:mx(X),mV:mx(V),mA:mx(A),mG:mx(G)};
+}
+function show(){
+  if(!R){$('oT').innerHTML='–<small>s</small>';$('note').textContent='質量と剛性に正の値を入れてください。';for(const id of['oW','oF','oC','mX','mV','mA'])$(id).textContent='–';draw();return}
+  $('oT').innerHTML=fmt(R.T,3)+'<small>s</small>';
+  $('oW').textContent=fmt(R.w,3)+' rad/s';$('oF').textContent=fmt(R.f,3)+' Hz';$('oC').textContent=fmt(R.c,3)+' N·s/m';
+  $('mX').textContent=fmt(R.mX,3)+' m';$('mV').textContent=fmt(R.mV,3)+' m/s';$('mA').textContent=fmt(R.mA,3)+' m/s²';
+  let note='';
+  if(S.mode==='sine'){const r=(+S.tg)/R.T;note=`地動の周期 ÷ 建物の周期 = ${fmt(r,2)}`+(Math.abs(r-1)<0.05?'　→ ほぼ共振（周期が一致）':'');}
+  else note=+S.h>=1?'h ≥ 1 なので振動せずに元に戻ります。':'自由振動：最初に与えた揺れが、減衰があれば少しずつ小さくなります。';
+  $('note').textContent=note;
+  $('trG').classList.toggle('hide',S.mode!=='sine');
+  draw();
+}
+const probe=document.createElement('span');probe.style.display='none';document.body.appendChild(probe);
+const col=v=>{probe.style.color=`var(${v})`;return getComputedStyle(probe).color};
+function plot(cv,arr,color,peak){
+  const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  cv.width=Math.max(1,r.width*dpr);cv.height=Math.max(1,r.height*dpr);
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+  const W=r.width,H=r.height,L=52,Rm=24,B=20,top=6;
+  g.clearRect(0,0,W,H);
+  const sub=col('--sub'),line=col('--line');
+  g.font='12px "M PLUS 1p",sans-serif';g.fillStyle=sub;g.strokeStyle=line;g.lineWidth=1;
+  if(!R||!arr)return;
+  const ymax=peak>0?peak*1.1:1, y=v=>top+(H-top-B)/2*(1-v/ymax), x=t=>L+(W-L-Rm)*t/R.dur;
+  g.beginPath();g.moveTo(L,y(0));g.lineTo(W-Rm,y(0));g.stroke();
+  g.textAlign='right';g.textBaseline='middle';
+  g.fillText(fmt(peak,2),L-4,y(peak));g.fillText(fmt(-peak,2),L-4,y(-peak));
+  g.setLineDash([3,4]);g.beginPath();g.moveTo(L,y(peak));g.lineTo(W-Rm,y(peak));g.moveTo(L,y(-peak));g.lineTo(W-Rm,y(-peak));g.stroke();g.setLineDash([]);
+  g.textAlign='center';g.textBaseline='top';
+  const step=R.dur>20?5:R.dur>8?2:1;
+  for(let t=0;t<=R.dur+1e-9;t+=step){if(W<520&&t%(step*2))continue;g.fillText(t+' s',x(t),H-B+4)}
+  g.strokeStyle=color;g.lineWidth=1.6;g.beginPath();
+  const N=arr.length,stride=Math.max(1,Math.floor(N/(W*2)));
+  for(let i=0;i<N;i+=stride){const px=x(i*R.dt),py=y(arr[i]);i?g.lineTo(px,py):g.moveTo(px,py)}
+  g.stroke();
+  if(tPlay>0){g.strokeStyle=sub;g.lineWidth=1;g.beginPath();g.moveTo(x(tPlay),top);g.lineTo(x(tPlay),H-B);g.stroke()}
+}
+let tPlay=0,raf=0,last=0;
+function draw(){
+  plot($('cX'),R&&R.X,col('--acc'),R?R.mX:0);
+  plot($('cV'),R&&R.V,col('--blue'),R?R.mV:0);
+  plot($('cA'),R&&R.A,col('--green'),R?R.mA:0);
+  if(S.mode==='sine')plot($('cG'),R&&R.G,col('--sub'),R?R.mG:0);
+  stage();
+}
+function stage(){
+  const s=$('stage'),W=s.clientWidth,H=s.clientHeight-58;
+  if(!W)return;
+  let i=R?Math.min(R.n,Math.round(tPlay/R.dt)):0;
+  const u=R&&R.mX>0?R.X[i]/R.mX:0, ug=R&&S.mode==='sine'&&R.mG>0?Math.sin(2*Math.PI*tPlay/(+S.tg||1))*0.18:0;
+  const cx=W/2,gy=H-34,bh=Math.min(170,H-80),bw=Math.min(240,W*0.55),amp=Math.min(60,W*0.12);
+  const gx=ug*amp*0.6, dx=u*amp;
+  const col=(x0)=>{const xb=cx+x0+gx,xt=cx+x0+gx+dx;return `<path d="M${xb} ${gy} C ${xb} ${gy-bh*0.5}, ${xt} ${gy-bh*0.5}, ${xt} ${gy-bh}" fill="none" stroke="var(--ink)" stroke-width="7" stroke-linecap="round"/>`};
+  let hat='';for(let x=-bw/2-30;x<bw/2+30;x+=12)hat+=`<line x1="${cx+gx+x}" y1="${gy+4}" x2="${cx+gx+x-10}" y2="${gy+16}" stroke="var(--sub)" stroke-width="1.5"/>`;
+  s.innerHTML=`<rect x="0" y="0" width="${W}" height="${H+58}" fill="var(--panel)"/>
+  <line x1="${cx}" y1="${gy-bh-40}" x2="${cx}" y2="${gy+20}" stroke="var(--line)" stroke-dasharray="4 5"/>
+  <rect x="${cx+gx-bw/2-36}" y="${gy}" width="${bw+72}" height="4" fill="var(--sub)"/>${hat}
+  ${col(-bw/2)}${col(bw/2)}
+  <rect x="${cx+gx+dx-bw/2-18}" y="${gy-bh-22}" width="${bw+36}" height="26" rx="4" fill="var(--band)"/>
+  <text x="${cx+gx+dx}" y="${gy-bh-5}" fill="#fff" font-size="14" text-anchor="middle">m = ${R?fmt(+S.m,3):'–'} kg</text>
+  <text x="${12}" y="${22}" fill="var(--sub)" font-size="12">変位は最大値で見やすく拡大して表示</text>`;
+}
+function tick(ts){
+  if(!R){stop();return}
+  if(last)tPlay+=(ts-last)/1000*(+$('speed').value);
+  last=ts;
+  if(tPlay>=R.dur){tPlay=R.dur;draw();$('tNow').textContent=`t = ${tPlay.toFixed(2)} s`;stop();return}
+  $('tNow').textContent=`t = ${tPlay.toFixed(2)} s`;draw();raf=requestAnimationFrame(tick);
+}
+function stop(){cancelAnimationFrame(raf);raf=0;last=0;$('btnPlay').textContent='▶ 再生'}
+$('btnPlay').addEventListener('click',()=>{
+  if(raf){stop();return}
+  if(!R)return;
+  if(tPlay>=R.dur)tPlay=0;
+  $('btnPlay').textContent='❚❚ 一時停止';raf=requestAnimationFrame(tick);
+});
+function update(){stop();tPlay=0;$('tNow').textContent='t = 0.00 s';solve();show();save()}
+for(const f of fields)$(f).addEventListener('input',()=>{const v=parseFloat($(f).value);if(!isNaN(v)){S[f]=v;if(f==='h')$('hR').value=Math.min(v,0.3);update()}});
+$('hR').addEventListener('input',()=>{S.h=+$('hR').value;$('h').value=S.h;update()});
+document.querySelectorAll('[data-h]').forEach(b=>b.addEventListener('click',()=>{S.h=+b.dataset.h;$('h').value=S.h;$('hR').value=S.h;update()}));
+document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click',()=>{const p=P[b.dataset.preset];S.m=p.m;S.k=p.k;$('m').value=p.m;$('k').value=p.k;update()}));
+function setMode(md,u=true){S.mode=md;$('mFree').setAttribute('aria-pressed',md==='free');$('mSine').setAttribute('aria-pressed',md==='sine');$('pFree').classList.toggle('hide',md!=='free');$('pSine').classList.toggle('hide',md!=='sine');if(u)update()}
+$('mFree').addEventListener('click',()=>setMode('free'));$('mSine').addEventListener('click',()=>setMode('sine'));
+$('tgSame').addEventListener('click',()=>{if(!R)return;S.tg=+R.T.toPrecision(4);$('tg').value=S.tg;update()});
+const ro=new ResizeObserver(()=>draw());ro.observe(document.body);
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',draw);
+load();solve();show();
+}
+</script>
+</body></html>
